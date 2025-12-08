@@ -1,0 +1,5 @@
+---
+features:
+  - |
+    The `AndroidFastbootDriver` has gained a ``stage()`` method, which uploads
+    a file to the target's RAM using ``fastboot stage``.

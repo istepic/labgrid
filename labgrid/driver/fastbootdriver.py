@@ -105,6 +105,13 @@ class AndroidFastbootDriver(Driver):
         self("flash", partition, mf.get_remote_path())
 
     @Driver.check_active
+    @step(args=['filename'])
+    def stage(self, filename):
+        mf = ManagedFile(filename, self.fastboot)
+        mf.sync_to_resource()
+        self("stage", mf.get_remote_path())
+
+    @Driver.check_active
     @step()
     def flash_all(self):
         for partition in self.flash_images.keys():

@@ -2510,6 +2510,12 @@ Arguments:
     same as the fastboot default, which is computed after querying the target's
     ``max-download-size`` variable.
 
+The driver provides the ``boot()``, ``flash()``, ``flash_all()``, ``stage()``,
+``erase()``, ``run()``, ``continue_boot()``, ``getvar()`` and ``oem_getenv()``
+methods. ``stage(filename)`` uploads a file to the target's RAM with
+``fastboot stage`` without flashing it or booting from it, for example to make
+a payload available to the bootloader.
+
 DFUDriver
 ~~~~~~~~~
 A :any:`DFUDriver` allows the download of images to a device in DFU (Device
