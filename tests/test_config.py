@@ -1,3 +1,4 @@
+import os
 from collections import OrderedDict
 
 import pytest
@@ -137,3 +138,35 @@ def test_tool_no_explicit_tool(tmpdir):
     c = Config(str(p))
 
     assert c.get_tool("testtool") == "testtool"
+
+
+@pytest.fixture
+def image_config(tmpdir):
+    p = tmpdir.join("config.yaml")
+    p.write(
+        """
+        images:
+          rel: sub/dir/fw.bin
+          abs: /opt/fw/abs.bin
+        """
+    )
+    return Config(str(p)), str(tmpdir)
+
+
+def test_get_image_path_resolves_relative(image_config):
+    c, base = image_config
+    assert c.get_image_path("rel") == os.path.join(base, "sub/dir/fw.bin")
+    assert c.get_image_path("abs") == "/opt/fw/abs.bin"
+
+
+def test_get_image_path_keep_relative_path(image_config):
+    c, _ = image_config
+    assert c.get_image_path("rel", keep_relative_path=True) == "sub/dir/fw.bin"
+    assert c.get_image_path("abs", keep_relative_path=True) == "/opt/fw/abs.bin"
+
+
+@pytest.mark.parametrize("keep_relative_path", [False, True])
+def test_get_image_path_missing(image_config, keep_relative_path):
+    c, _ = image_config
+    with pytest.raises(KeyError, match="no path configured for image 'missing'"):
+        c.get_image_path("missing", keep_relative_path=keep_relative_path)

@@ -76,6 +76,11 @@ are used. Relative paths are resolved relative to the configuration file.
 The \fBimages:\fP top key provides paths to access preconfigured images to flash
 onto the board. The image paths can be either relative to the YAML file or
 absolute.
+Code can retrieve a relative path exactly as written in the YAML file (without
+resolving it relative to the YAML file) by calling
+\fBconfig.get_image_path(name, keep_relative_path=True)\fP\&.
+This is useful to combine the configured value with a base directory known only
+at runtime.
 .SS IMAGE KEYS
 .sp
 The subkeys consist of image names as keys and their paths as values. The

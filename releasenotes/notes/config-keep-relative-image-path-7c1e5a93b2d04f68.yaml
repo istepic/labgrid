@@ -1,0 +1,7 @@
+---
+features:
+  - |
+    ``Config.get_image_path()`` has gained a keyword-only ``keep_relative_path``
+    argument. If set to ``True``, a relative image path from the ``images:``
+    section is returned as written instead of being resolved relative to the
+    directory of the environment config file.

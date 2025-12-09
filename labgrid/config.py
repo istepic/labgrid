@@ -111,11 +111,13 @@ class Config:
 
         return path
 
-    def get_image_path(self, kind):
+    def get_image_path(self, kind, *, keep_relative_path=False):
         """Retrieve an entry from the images subkey
 
         Args:
             kind (str): the kind of the image to retrieve the path for
+            keep_relative_path (bool): if True, return a relative path as written instead
+                of resolving it relative to the directory of the environment config file
 
         Returns:
             str: path to the image
@@ -126,6 +128,8 @@ class Config:
         """
         try:
             path = str(self.data['images'][kind])
+            if keep_relative_path:
+                return path
             return self.resolve_path(path)
         except KeyError as e:
             raise KeyError(f"no path configured for image '{kind}'") from e

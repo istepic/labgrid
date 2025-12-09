@@ -59,6 +59,11 @@ IMAGES
 The ``images:`` top key provides paths to access preconfigured images to flash
 onto the board. The image paths can be either relative to the YAML file or
 absolute.
+Code can retrieve a relative path exactly as written in the YAML file (without
+resolving it relative to the YAML file) by calling
+``config.get_image_path(name, keep_relative_path=True)``.
+This is useful to combine the configured value with a base directory known only
+at runtime.
 
 IMAGE KEYS
 ~~~~~~~~~~
