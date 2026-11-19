@@ -1,0 +1,5 @@
+---
+features:
+  - |
+    The SSHDriver now has an ``is_alive()`` method which returns whether the
+    driver is activated and its keepalive connection is still running.

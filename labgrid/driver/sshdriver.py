@@ -802,6 +802,10 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     def _check_keepalive(self):
         return self._keepalive.poll() is None
 
+    def is_alive(self):
+        """Returns True if the driver is activated and its keepalive connection is still running."""
+        return self._keepalive is not None and self._check_keepalive()
+
     def _stop_keepalive(self):
         assert self._keepalive is not None
 

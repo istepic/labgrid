@@ -69,6 +69,26 @@ def test_run_check_raise(target, ssh_driver_mocked, mocker):
     assert res == (['error'], [], 1)
     target.deactivate(s)
 
+def test_is_alive_false_if_not_activated(ssh_driver_mocked):
+    assert ssh_driver_mocked.is_alive() is False
+
+def test_is_alive_follows_keepalive(target, ssh_driver_mocked, mocker):
+    s = ssh_driver_mocked
+    target.activate(s)
+    subprocess.Popen.reset_mock()
+    subprocess.call.reset_mock()
+
+    s._keepalive.poll.return_value = None
+    assert s.is_alive() is True
+
+    s._keepalive.poll.return_value = 255
+    assert s.is_alive() is False
+
+    # only checking the local process, no connection to the target
+    assert subprocess.Popen.call_count == 0
+    assert subprocess.call.call_count == 0
+    target.deactivate(s)
+
 def test_default_tools(target):
     NetworkService(target, "service", "1.2.3.4", "root")
     s = SSHDriver(target, "ssh")

@@ -2303,6 +2303,10 @@ running commands.
 In that case, ``ServerAliveInterval`` should be set outside of labgrid, as it
 cannot be enabled for an existing connection.
 
+:meth:`~labgrid.driver.SSHDriver.is_alive` returns whether the driver is
+activated and its keepalive connection is still running.
+It only checks the local SSH process and does not access the network.
+
 Binds to:
   networkservice:
     - `NetworkService`_
