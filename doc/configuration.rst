@@ -2307,6 +2307,16 @@ cannot be enabled for an existing connection.
 activated and its keepalive connection is still running.
 It only checks the local SSH process and does not access the network.
 
+If the keepalive connection died, e.g. because the target restarted, the driver
+reconnects automatically before the next command, file transfer or port
+forward is started.
+The old connection is cleaned up (errors are only logged) and the connection is
+established again, waiting up to ``connection_timeout`` for the target.
+A command is never sent before the connection is back, so it is never executed
+twice.
+Callers that need to run a command on a target in an unknown state can therefore
+simply call ``run()`` again after the target is reachable.
+
 Binds to:
   networkservice:
     - `NetworkService`_

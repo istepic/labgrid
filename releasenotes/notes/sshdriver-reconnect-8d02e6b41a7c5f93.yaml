@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    The SSHDriver now reconnects if its keepalive connection died, e.g. because
+    the target restarted, instead of failing every later command with
+    "Keepalive no longer running".

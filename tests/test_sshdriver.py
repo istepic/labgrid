@@ -89,6 +89,92 @@ def test_is_alive_follows_keepalive(target, ssh_driver_mocked, mocker):
     assert subprocess.call.call_count == 0
     target.deactivate(s)
 
+def _commands(mock, marker):
+    return [c.args[0] for c in mock.call_args_list if marker in c.args[0]]
+
+def test_run_reconnects_if_keepalive_died(target, ssh_driver_mocked, mocker):
+    s = ssh_driver_mocked
+    target.activate(s)
+    on_activate = mocker.spy(s, "on_activate")
+    on_deactivate = mocker.spy(s, "on_deactivate")
+
+    s._keepalive.poll.return_value = 255
+    subprocess.Popen.reset_mock()
+    s.run("echo-marker")
+
+    assert on_deactivate.call_count == 1
+    assert on_activate.call_count == 1
+    # a new connection was set up before the command was sent, and the command ran only once
+    assert len(_commands(subprocess.Popen, "echo-marker")) == 1
+    calls = [c.args[0] for c in subprocess.Popen.call_args_list]
+    assert "-MN" in calls[0]
+    assert calls[-1][-1] == "echo-marker"
+    target.deactivate(s)
+
+def test_run_does_not_reconnect_if_keepalive_running(target, ssh_driver_mocked, mocker):
+    s = ssh_driver_mocked
+    target.activate(s)
+    on_activate = mocker.spy(s, "on_activate")
+    on_deactivate = mocker.spy(s, "on_deactivate")
+
+    s._keepalive.poll.return_value = None
+    s.run("echo-marker")
+
+    assert on_activate.call_count == 0
+    assert on_deactivate.call_count == 0
+    target.deactivate(s)
+
+def test_reconnect_logs_cleanup_error_and_reactivates(target, ssh_driver_mocked, mocker, caplog):
+    s = ssh_driver_mocked
+    target.activate(s)
+    on_activate = mocker.spy(s, "on_activate")
+    mocker.patch.object(s, "on_deactivate", side_effect=RuntimeError("master did not exit"))
+
+    s._keepalive.poll.return_value = 255
+    s.run("echo-marker")
+
+    assert on_activate.call_count == 1
+    assert "Failed to clean up the dead connection" in caplog.text
+    assert len(_commands(subprocess.Popen, "echo-marker")) == 1
+
+def test_failed_reconnect_does_not_run_command_and_is_retried(target, ssh_driver_mocked, mocker):
+    s = ssh_driver_mocked
+    target.activate(s)
+    on_activate = mocker.patch.object(
+        s, "on_activate", side_effect=[Exception("Timeout while waiting for ssh connection"), None]
+    )
+
+    s._keepalive.poll.return_value = 255
+    with pytest.raises(Exception, match="Timeout while waiting"):
+        s.run("echo-marker")
+    assert _commands(subprocess.Popen, "echo-marker") == []
+    assert not s.is_alive()
+
+    # the next call tries again, even though the failed attempt left no keepalive behind
+    s.run("echo-marker")
+    assert on_activate.call_count == 2
+    assert len(_commands(subprocess.Popen, "echo-marker")) == 1
+    target.deactivate(s)
+
+@pytest.mark.parametrize("method,args", [
+    ("put", ("local", "/remote")),
+    ("get", ("/remote", "local")),
+    ("scp", {"src": "local", "dst": ":/remote"}),
+])
+def test_file_transfer_reconnects_if_keepalive_died(target, ssh_driver_mocked, mocker, method, args):
+    s = ssh_driver_mocked
+    target.activate(s)
+    on_activate = mocker.spy(s, "on_activate")
+    s._keepalive.poll.return_value = 255
+
+    if isinstance(args, dict):
+        getattr(s, method)(**args)
+    else:
+        getattr(s, method)(*args)
+
+    assert on_activate.call_count == 1
+    target.deactivate(s)
+
 def test_default_tools(target):
     NetworkService(target, "service", "1.2.3.4", "root")
     s = SSHDriver(target, "ssh")

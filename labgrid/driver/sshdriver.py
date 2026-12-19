@@ -8,6 +8,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import warnings
 from functools import cached_property
@@ -179,6 +180,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
         self._sshfs = self._get_tool("sshfs")
         self._rsync = self._get_tool("rsync")
         self._processes = []
+        self._reconnect_lock = threading.Lock()
 
     def _get_tool(self, name):
         if self.target.env:
@@ -224,7 +226,9 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
         try:
             self._cleanup_own_master()
         finally:
-            self._stop_keepalive()
+            # no keepalive if an earlier reconnect failed
+            if self._keepalive is not None:
+                self._stop_keepalive()
 
     @property
     def skip_deactivate_on_export(self):
@@ -353,8 +357,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
         returns:
         (stdout, stderr, returncode)
         """
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         complete_cmd = [self._ssh, "-x", *self.ssh_prefix,
                         "-p", str(self.networkservice.port)]
@@ -401,8 +404,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
             :py:class:`SSHDriverProcess` object for interacting with the remote
             process
         """
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         cmd = f"stty -echo -opost; {cmd}"
         complete_cmd = [self._ssh, "-o", "LogLevel=QUIET", "-x", *self.ssh_prefix,
@@ -429,8 +431,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     def interact(self, cmd=None):
         assert cmd is None or isinstance(cmd, list)
 
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         complete_cmd = [self._ssh, "-x", *self.ssh_prefix,
                         "-t",
@@ -482,8 +483,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
         returns:
         local_port
         """
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         # OpenSSH does not support dynamic port allocation for local forwards.
         if local_port == 0:
@@ -522,8 +522,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
         returns:
         remote_port
         """
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         forward = f"-R{remote_port:d}:localhost:{local_port:d}"
         with self._forward(forward) as stdout:
@@ -560,8 +559,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
         returns:
         localport
         """
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         if localport is None:
             localport = get_free_port()
@@ -573,8 +571,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     @Driver.check_active
     @step(args=['src', 'dst'])
     def scp(self, *, src, dst):
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         if src.startswith(':') == dst.startswith(':'):
             raise ValueError("Either source or destination must be remote (start with :)")
@@ -604,8 +601,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     @Driver.check_active
     @step(args=['src', 'dst', 'extra'])
     def rsync(self, *, src, dst, extra=[]):
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         if src.startswith(':') == dst.startswith(':'):
             raise ValueError("Either source or destination must be remote (start with :)")
@@ -637,8 +633,7 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     @Driver.check_active
     @step(args=['path', 'mountpoint'])
     def sshfs(self, *, path, mountpoint):
-        if not self._check_keepalive():
-            raise ExecutionError("Keepalive no longer running")
+        self._ensure_connection()
 
         complete_cmd = [self._sshfs,
                 "-F", "none",
@@ -694,6 +689,8 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     @Driver.check_active
     @step(args=['filename', 'remotepath'])
     def put(self, filename, remotepath=''):
+        self._ensure_connection()
+
         destination = f"{self.networkservice.address}:{remotepath}"
         if username := self._get_username():
             destination = f"{username}@{destination}"
@@ -729,6 +726,8 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     @Driver.check_active
     @step(args=['filename', 'destination'])
     def get(self, filename, destination="."):
+        self._ensure_connection()
+
         source = f"{self.networkservice.address}:{filename}"
         if username := self._get_username():
             source = f"{username}@{source}"
@@ -805,6 +804,28 @@ class SSHDriver(CommandMixin, Driver, CommandProtocol, FileTransferProtocol, Por
     def is_alive(self):
         """Returns True if the driver is activated and its keepalive connection is still running."""
         return self._keepalive is not None and self._check_keepalive()
+
+    def _ensure_connection(self):
+        """Reconnect if the keepalive died, e.g. because the target restarted on its own.
+
+        The ControlMaster and the keepalive are started on activation only, so after a restart of the target every
+        command would fail. Activation retries the connection for connection_timeout, which covers a target that
+        is still booting.
+        """
+        if self.is_alive():
+            return
+
+        with self._reconnect_lock:
+            # another thread may have reconnected while we waited for the lock
+            if self.is_alive():
+                return
+
+            self.logger.warning("Keepalive for %s died, reconnecting", self.networkservice.address)
+            try:
+                self.on_deactivate()
+            except Exception:  # pylint: disable=broad-except
+                self.logger.exception("Failed to clean up the dead connection to %s", self.networkservice.address)
+            self.on_activate()
 
     def _stop_keepalive(self):
         assert self._keepalive is not None
