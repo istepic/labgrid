@@ -85,9 +85,12 @@ class AndroidFastbootDriver(Driver):
 
             filename = self.target.env.config.get_image_path(self.boot_image)
 
-        mf = ManagedFile(filename, self.fastboot)
-        mf.sync_to_resource()
-        self("boot", mf.get_remote_path())
+        if str(filename).startswith(':'):
+            self("boot", str(filename)[1:])
+        else:
+            mf = ManagedFile(filename, self.fastboot)
+            mf.sync_to_resource()
+            self("boot", mf.get_remote_path())
 
     @Driver.check_active
     @step(args=['partition', 'filename'])
@@ -100,9 +103,12 @@ class AndroidFastbootDriver(Driver):
 
             filename = self.target.env.config.get_image_path(image_key)
 
-        mf = ManagedFile(filename, self.fastboot)
-        mf.sync_to_resource()
-        self("flash", partition, mf.get_remote_path())
+        if str(filename).startswith(':'):
+            self("flash", partition, str(filename)[1:])
+        else:
+            mf = ManagedFile(filename, self.fastboot)
+            mf.sync_to_resource()
+            self("flash", partition, mf.get_remote_path())
 
     @Driver.check_active
     @step()

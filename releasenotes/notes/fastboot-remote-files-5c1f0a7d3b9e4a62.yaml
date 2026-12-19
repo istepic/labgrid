@@ -1,0 +1,7 @@
+---
+features:
+  - |
+    The `AndroidFastbootDriver` now supports referencing files which are
+    already present on the exporter host: a leading ``:`` in the file path of
+    ``boot()`` and ``flash()`` skips the upload and uses the path on the
+    exporter as is, similar to the ``scp`` syntax.

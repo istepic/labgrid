@@ -2510,6 +2510,18 @@ Arguments:
     same as the fastboot default, which is computed after querying the target's
     ``max-download-size`` variable.
 
+Image paths passed to ``boot()`` and ``flash()`` (or configured via
+``boot_image`` and ``flash_images``) are uploaded to the exporter before being
+passed to fastboot.
+If a path starts with a ``:``, it refers to a file which is already present on
+the host the fastboot device is connected to (similar to the scp syntax).
+In this case, nothing is uploaded and the path (without the ``:``) is passed to
+fastboot as is:
+
+.. code-block:: python
+
+   fastboot.flash("boot", ":/srv/images/boot.img")
+
 DFUDriver
 ~~~~~~~~~
 A :any:`DFUDriver` allows the download of images to a device in DFU (Device
